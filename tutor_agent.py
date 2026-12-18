@@ -3,14 +3,17 @@ import json
 import os
 import re
 from pathlib import Path
+from typing import TypedDict
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from langgraph.graph import END, START, StateGraph
+
 from note_index import NoteIndex
+from tutor_config import DEFAULT_GROQ_MODEL
 
 ROOT = Path(__file__).resolve().parent
 INDEX = NoteIndex(ROOT / "notes", ROOT / "tutor.sqlite3")
-DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 PERMISSION = {"kind": "permission", "message": "Your notes don't give me enough evidence to solve this problem. Use general DSA knowledge for this answer?"}
 UNSUPPORTED = {"kind": "unsupported", "message": "Ask a question about an algorithm, data structure, or your solution code."}
 FORMAT = ("Start the Approach with the intuition in one or two short sentences. "
@@ -52,6 +55,38 @@ A non-DP technique can use {"type":"trace", "caption":"what changes",
 at most six rows. If a table would add little, use null.
 """
 DP_PATTERN = re.compile(r"\bdynamic programming\b|\bmemoization\b|\bdp\s*(?:\[|table\b)", re.I)
+NOTES_PROMPT = FORMAT + ANSWER_FIELDS + """
+Use the notes as the starting point for every problem, including unfamiliar variations.
+Choose the closest applicable code example and edit that code for the new problem.
+Keep its control flow and copy unchanged lines as written. Keep each local variable's
+exact name whenever its role still fits. A required function signature can change the
+function and parameter names while the local variables keep their original names.
+If the notes explain the method without code, implement it using their terminology.
+In the Approach, use a short "From your notes" line to name the pattern you reused and
+any variable names you carried over. Use those same names in the C++ and dry run.
+Briefly explain the changes the new problem needs. Cite the excerpt you adapted and
+any other excerpts you used.
+A shared topic alone is insufficient. If the excerpts lack a usable approach, search
+for the likely technique, data structure, or a known problem with the same pattern.
+Try different terms after an unhelpful search, using searches_left and previous_searches.
+Return one JSON object in one of these forms:
+- An answer has "action": "answer", the answer fields above, and a "sources"
+  array of integer excerpt IDs. Follow the visualization rules above.
+- A search has "action": "search" and a "query" string.
+- A request for permission has "action": "permission".
+- An unrelated or harmful request has "action": "unsupported".
+"""
+
+
+class TutorState(TypedDict, total=False):
+    problem: str
+    general: bool
+    docs: list
+    searches: list
+    attempt: int
+    reply: dict
+    result: dict
+
 
 def setting(name, default=""):
     if os.environ.get(name):
@@ -94,64 +129,131 @@ def groq(system, payload):
         raise ValueError("Groq returned an unreadable response. Please retry.") from exc
 
 
-def solve(question, general=False, index=INDEX, model=groq):
-    if general:
-        reply = model(FORMAT + "\nUse general knowledge. Return a JSON object." + ANSWER_FIELDS,
-                      {"problem": question})
-        if reply.get("action") == "unsupported":
-            return UNSUPPORTED
-        if not isinstance(reply.get("answer"), str) or not reply["answer"].strip():
-            raise ValueError("Groq returned an empty answer. Please retry.")
-        return solution(reply, [], model)
-    index.sync()
-    docs = index.search(question)
-    searches = []
-    prompt = FORMAT + ANSWER_FIELDS + """
-Use the notes as the starting point for every problem, including unfamiliar variations.
-Choose the closest applicable code example and edit that code for the new problem.
-Keep its control flow and copy unchanged lines as written. Keep each local variable's
-exact name whenever its role still fits. A required function signature can change the
-function and parameter names while the local variables keep their original names.
-If the notes explain the method without code, implement it using their terminology.
-In the Approach, use a short "From your notes" line to name the pattern you reused and
-any variable names you carried over. Use those same names in the C++ and dry run.
-Briefly explain the changes the new problem needs. Cite the excerpt you adapted and
-any other excerpts you used.
-A shared topic alone is insufficient. If the excerpts lack a usable approach, search
-for the likely technique, data structure, or a known problem with the same pattern.
-Try different terms after an unhelpful search, using searches_left and previous_searches.
-Return one JSON object in one of these forms:
-- An answer has "action": "answer", the answer fields above, and a "sources"
-  array of integer excerpt IDs. Follow the visualization rules above.
-- A search has "action": "search" and a "query" string.
-- A request for permission has "action": "permission".
-- An unrelated or harmful request has "action": "unsupported".
-"""
-    for attempt in range(3):
-        reply = model(prompt, {"problem": question, "searches_left": 2-attempt,
-                               "previous_searches": searches,
-                               "excerpts": [dict(id=i, **d) for i, d in enumerate(docs)]})
+def build_workflow(index=INDEX, model=groq):
+    def initialize(state):
+        if state.get("general"):
+            return {"docs": [], "searches": [], "attempt": 0}
+        index.sync()
+        return {
+            "docs": index.search(state["problem"]),
+            "searches": [],
+            "attempt": 0,
+        }
+
+    def call_model(state):
+        if state.get("general"):
+            reply = model(
+                FORMAT + "\nUse general knowledge. Return a JSON object." + ANSWER_FIELDS,
+                {"problem": state["problem"]},
+            )
+        else:
+            reply = model(
+                NOTES_PROMPT,
+                {
+                    "problem": state["problem"],
+                    "searches_left": 2 - state["attempt"],
+                    "previous_searches": state["searches"],
+                    "excerpts": [
+                        dict(id=i, **doc) for i, doc in enumerate(state["docs"])
+                    ],
+                },
+            )
+        return {"reply": reply}
+
+    def route_reply(state):
+        reply = state["reply"]
+        if state.get("general"):
+            return "general_result"
         action = reply.get("action")
         if action == "unsupported":
-            return UNSUPPORTED
+            return "unsupported"
         if action == "answer" or (action is None and "answer" in reply):
-            ids = reply.get("sources")
-            answer = reply.get("answer")
-            if (isinstance(ids, list) and ids and isinstance(answer, str) and answer.strip()
-                    and all(type(i) is int and 0 <= i < len(docs) for i in ids)):
-                refs = [docs[i]["title"] + " · " + docs[i]["source"] for i in dict.fromkeys(ids)]
-                return solution(reply, refs, model)
-            return PERMISSION
+            return "notes_answer"
+        if action == "search":
+            return "search"
+        return "permission"
+
+    def search(state):
+        reply = state["reply"]
         query = reply.get("query")
-        if action != "search" or not isinstance(query, str) or not query.strip() or attempt == 2:
-            return PERMISSION
+        if (not isinstance(query, str) or not query.strip()
+                or state["attempt"] >= 2):
+            return {"result": PERMISSION}
         query = query.strip()[:350]
+        searches = list(state["searches"])
+        docs = state["docs"]
         if query not in searches:
             searches.append(query)
             found = index.search(query)
-            fresh = [d for d in found if d not in docs]
+            fresh = [doc for doc in found if doc not in docs]
             docs = (fresh + docs)[:6]
-    return PERMISSION
+        return {
+            "attempt": state["attempt"] + 1,
+            "searches": searches,
+            "docs": docs,
+        }
+
+    def route_after_search(state):
+        return "permission" if state.get("result") else "call_model"
+
+    def notes_answer(state):
+        reply = state["reply"]
+        ids = reply.get("sources")
+        answer = reply.get("answer")
+        docs = state["docs"]
+        if (isinstance(ids, list) and ids and isinstance(answer, str) and answer.strip()
+                and all(type(i) is int and 0 <= i < len(docs) for i in ids)):
+            refs = [
+                docs[i]["title"] + " · " + docs[i]["source"]
+                for i in dict.fromkeys(ids)
+            ]
+            return {"result": solution(reply, refs, model)}
+        return {"result": PERMISSION}
+
+    def general_result(state):
+        reply = state["reply"]
+        if reply.get("action") == "unsupported":
+            return {"result": UNSUPPORTED}
+        if not isinstance(reply.get("answer"), str) or not reply["answer"].strip():
+            raise ValueError("Groq returned an empty answer. Please retry.")
+        return {"result": solution(reply, [], model)}
+
+    graph = StateGraph(TutorState)
+    graph.add_node("initialize", initialize)
+    graph.add_node("call_model", call_model)
+    graph.add_node("search", search)
+    graph.add_node("notes_answer", notes_answer)
+    graph.add_node("general_result", general_result)
+    graph.add_node("unsupported", lambda state: {"result": UNSUPPORTED})
+    graph.add_node("permission", lambda state: {"result": PERMISSION})
+    graph.add_edge(START, "initialize")
+    graph.add_edge("initialize", "call_model")
+    graph.add_conditional_edges("call_model", route_reply, {
+        "general_result": "general_result",
+        "notes_answer": "notes_answer",
+        "search": "search",
+        "permission": "permission",
+        "unsupported": "unsupported",
+    })
+    graph.add_conditional_edges("search", route_after_search, {
+        "call_model": "call_model",
+        "permission": "permission",
+    })
+    for terminal in ("notes_answer", "general_result", "unsupported", "permission"):
+        graph.add_edge(terminal, END)
+    return graph.compile()
+
+
+DEFAULT_WORKFLOW = build_workflow()
+
+
+def solve(question, general=False, index=INDEX, model=groq):
+    workflow = DEFAULT_WORKFLOW if index is INDEX and model is groq else build_workflow(index, model)
+    result = workflow.invoke({
+        "problem": question,
+        "general": general,
+    })
+    return result["result"]
 
 
 def solution(reply, sources, model):

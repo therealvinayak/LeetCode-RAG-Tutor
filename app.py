@@ -11,7 +11,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 
-from tutor_agent import DEFAULT_GROQ_MODEL
+from tutor_config import DEFAULT_GROQ_MODEL
 
 # Core environmental configurations
 load_dotenv()
