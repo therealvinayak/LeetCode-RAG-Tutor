@@ -1,5 +1,26 @@
 # LeetCode-RAG-Tutor 
 
+### Local browser tutor
+
+Use Python 3 with SQLite FTS5 support. The browser app uses the standard library.
+Place your Markdown exports in `notes/` and set `GROQ_API_KEY` in the environment
+or a project-local `.env`. Optionally set `GROQ_MODEL` to a Groq chat model that supports JSON mode.
+
+```shell
+python tutor_web.py
+```
+
+Open http://127.0.0.1:8765 and paste a problem, its constraints, or a question about
+your code. The browser tutor ranks local note sections using SQLite BM25. Groq
+can request up to two additional searches using revised terms, cite supporting
+sections and solve the problem, or ask permission to answer from general knowledge.
+The question and selected excerpts go to Groq. The local index stays on disk.
+
+Save new UTF-8 Markdown files anywhere under `notes/`. The app checks content
+hashes before each notes-based question and updates only changed files in one
+transaction. Renames and deletions remove the old entries. The original Chroma
+terminal tutor is still available through `app.py`.
+
 Built a small local RAG engine over a weekend to make LeetCode revision less painful. Instead of scrolling through long notes and old solutions, I wanted a way to search my personal DSA knowledge base and quickly retrieve patterns, dry-runs, code snippets, and mnemonics from my markdown notes.
 
 ### What it does
