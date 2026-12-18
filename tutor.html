@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LeetCode Study Desk</title>
+<style>
+:root{font:16px/1.55 system-ui,sans-serif;color:#262c28;background:#f7f7f1;--green:#23523b}
+*{box-sizing:border-box}body{margin:0}header,main{max-width:860px;margin:auto;padding:20px clamp(20px,5vw,52px)}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #d6dbcf;gap:15px;color:var(--green)}header strong{font-size:17px}#index{font-size:13px}
+h1{font:normal clamp(36px,6vw,60px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:32px 0 24px}
+label{display:block;margin:0 0 8px;font-weight:600}textarea{width:100%;resize:vertical;min-height:155px;background:#fff;border:1px solid #abb6a8;border-radius:10px;padding:17px;font:inherit;color:inherit}
+textarea:focus-visible,button:focus-visible{outline:3px solid #729c84;outline-offset:3px}
+button{font:inherit;cursor:pointer;border:0;border-radius:7px;background:var(--green);color:white;padding:9px 17px}button:disabled{opacity:.55;cursor:wait}
+.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:12px 0 20px}.secondary{background:#e5e9df;color:#263a2c}
+#result{margin:26px 0}#result:not(:empty){border-top:1px solid #ccd4c7;padding-top:22px}
+h2{font:normal 30px Georgia,serif;margin:20px 0 10px}pre{overflow:auto;border-radius:8px;background:#202d29;color:#f3f6eb;padding:18px;font:14px/1.6 Consolas,monospace}.prose{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5em 0}
+details{font-size:14px;margin:20px 0;color:#405548}summary{cursor:pointer}#status{font-size:14px}footer{padding:10px 0 32px}
+</style></head><body>
+<header><strong>LeetCode Study Desk</strong><span id="index" role="status"></span></header>
+<main><h1>Where are you stuck?</h1><form id="form"><label for="problem">Problem or question</label>
+<textarea id="problem" maxlength="12000" required placeholder="Paste the problem and constraints. If you’ve tried an approach, include that too."></textarea>
+<div class="actions"><button id="submit">Solve with my notes</button><span id="status" role="status"></span></div></form>
+<section id="result" aria-label="Tutor response" aria-live="polite"></section>
+<footer><details><summary>Adding new notes</summary>Save a UTF-8 Markdown file inside the project’s <code>notes/</code> folder. It will be indexed before your next question. Edits, renames, and deletions are picked up too.</details></footer></main>
+<script>
+const el=id=>document.getElementById(id), result=el('result'), problem=el('problem');
+const add=(tag,text,parent=result)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n};
+async function refresh(){try{const r=await fetch('/api/index');const d=await r.json();el('index').textContent=r.ok?d.files+' notes indexed':'Index unavailable'}catch{el('index').textContent='Index unavailable'}}
+function showAnswer(d){
+ add('strong',d.mode);
+ const blocks=d.answer.split(/^```[^\n]*$/gm);
+ blocks.forEach((block,i)=>{
+  if(i%2){add('pre',block.trim());return}
+  block.trim().split('\n').forEach(line=>{
+   const clean=line.replace(/^#{1,6}\s+|\*\*/g,'').trim();
+   if(/^(Approach|C\+\+ solution|Dry run):?$/i.test(clean)) add('h2',clean);
+   else if(clean) add('div',clean).className='prose';
+  })
+ });
+ if(d.sources.length){const details=add('details','');add('summary','Notes used ('+d.sources.length+')',details);d.sources.forEach(s=>add('div',s,details))}
+}
+async function solve(general=false){
+ const question=problem.value.trim();if(!question)return;
+ result.replaceChildren();el('submit').disabled=true;problem.readOnly=true;
+ el('status').textContent=general?'Working through the solution…':'Checking your notes…';
+ try{
+  const r=await fetch('/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({problem:question,general})});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed.');
+  if(d.kind==='permission'){
+   add('p',d.message);const actions=add('div','');actions.className='actions';
+   add('button','Use general knowledge once',actions).onclick=()=>solve(true);
+   const skip=add('button','Stay with my notes',actions);skip.className='secondary';skip.onclick=()=>{result.replaceChildren();problem.focus()};
+  }else showAnswer(d);
+  el('status').textContent='';
+ }catch(e){el('status').textContent=e.message}
+ finally{el('submit').disabled=false;problem.readOnly=false;refresh()}
+}
+problem.addEventListener('input',()=>result.replaceChildren());
+el('form').onsubmit=e=>{e.preventDefault();solve()};refresh();
+</script></body></html>
