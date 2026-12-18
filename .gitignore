@@ -12,3 +12,6 @@ venv/
 # System or IDE specific files
 .vscode/
 .DS_Store
+tutor.sqlite3*
+__pycache__/
+notes/
