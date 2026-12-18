@@ -223,6 +223,42 @@
     .answer ul, .answer ol { margin: 9px 0 15px; padding-inline-start: 1.6em; }
     .answer li + li { margin-top: 4px; }
     .answer li::marker { color: var(--accent); font-weight: 650; }
+    .visualization {
+      margin: 19px 0;
+      padding: clamp(11px, 2vw, 17px);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--field);
+    }
+    .visualization h3 { margin: 0; padding: 0; border: 0; font-size: 1.05rem; }
+    .visualization p { color: var(--muted); font-size: .89rem; }
+    .table-scroll { overflow-x: auto; margin-top: 11px; }
+    .table-scroll:focus-visible { outline: 2px solid #37684e; outline-offset: 2px; }
+    .state-table { width: 100%; border-collapse: collapse; background: var(--paper); }
+    .state-table th, .state-table td {
+      min-width: 2.7rem;
+      padding: 7px 9px;
+      border: 1px solid var(--line);
+      font: .83rem/1.5 var(--mono);
+      text-align: left;
+    }
+    .state-table th { background: #eaf0e7; font-weight: 650; }
+    .state-table td[data-state="input"], .state-key.input {
+      background: #edf3de;
+      outline: 1px dashed #667c4f;
+      outline-offset: -2px;
+    }
+    .state-table td[data-state="current"], .state-key.current {
+      background: #ddeda9;
+      box-shadow: inset 0 0 0 2px #40582c;
+      font-weight: 700;
+    }
+    .state-controls, .state-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+    .state-legend { margin-top: 9px; color: var(--muted); font-size: .78rem; }
+    .state-key { display: inline-block; width: .8em; height: .8em; margin-right: 5px; }
+    .state-controls { margin-top: 10px; }
+    .state-controls .button { min-height: 36px; padding: 6px 10px; font-size: .83rem; }
+    .state-controls .button:disabled { background: var(--field); color: #586157; }
     .memory-tip {
       margin-top: 20px;
       padding: 10px 13px;
@@ -516,6 +552,68 @@
       });
     }
 
+    function showVisualization(data) {
+      const dp = data.type === 'dp';
+      const section = add(result, 'section', '', 'visualization');
+      const title = dp ? 'DP table' : 'State trace';
+      const codeHeading = [...result.children].find(node =>
+        node.tagName === 'H3' && /^C\+\+ solution$/i.test(node.textContent));
+      if (codeHeading) codeHeading.before(section);
+      add(section, 'h3', title);
+      add(section, 'p', data.caption);
+
+      const scroll = add(section, 'div', '', 'table-scroll');
+      scroll.tabIndex = 0;
+      const table = add(scroll, 'table', '', 'state-table');
+      table.setAttribute('aria-label', title);
+      const head = add(add(table, 'thead'), 'tr');
+      if (dp) add(head, 'th', 'State').scope = 'col';
+      data.columns.forEach(label => { add(head, 'th', label).scope = 'col'; });
+      const body = add(table, 'tbody');
+      const cells = data.rows.map(row => {
+        const tr = add(body, 'tr');
+        if (dp) {
+          add(tr, 'th', row).scope = 'row';
+          return data.columns.map(() => add(tr, 'td'));
+        }
+        return row.map(value => add(tr, 'td', value));
+      });
+      if (!dp) return;
+
+      const legend = add(section, 'div', '', 'state-legend');
+      for (const [style, label] of [['current', 'Updated cell'], ['input', 'Earlier value used']]) {
+        const item = add(legend, 'span');
+        add(item, 'span', '', 'state-key ' + style).setAttribute('aria-hidden', 'true');
+        item.append(label);
+      }
+      const description = add(section, 'p');
+      description.setAttribute('role', 'status');
+      const controls = add(section, 'div', '', 'state-controls');
+      let current = 0;
+      action(controls, 'Previous', () => update(current - 1), true);
+      action(controls, 'Next', () => update(current + 1), true);
+      action(controls, 'Final step', () => update(data.steps.length - 1), true);
+      const [previous, next, final] = controls.children;
+      update(0);
+
+      function update(index) {
+        current = index;
+        for (const cell of cells.flat()) {
+          cell.textContent = '—';
+          cell.removeAttribute('data-state');
+        }
+        data.steps.slice(0, index + 1).forEach(step => {
+          cells[step.row][step.col].textContent = step.value;
+        });
+        const step = data.steps[index];
+        step.uses.forEach(([row, col]) => { cells[row][col].dataset.state = 'input'; });
+        cells[step.row][step.col].dataset.state = 'current';
+        description.textContent = 'Step ' + (index + 1) + ' of ' + data.steps.length + '. ' + step.why;
+        previous.disabled = index === 0;
+        next.disabled = final.disabled = index === data.steps.length - 1;
+      }
+    }
+
     function showAnswer(data) {
       render('answer');
       result.className = 'answer';
@@ -528,6 +626,7 @@
         showProse(blocks[i]);
         if (i + 2 < blocks.length) showCode(blocks[i + 2], blocks[i + 1]);
       }
+      if (data.visualization) showVisualization(data.visualization);
       if (data.memory_tip) {
         const tip = add(result, 'div', '', 'memory-tip');
         add(tip, 'h3', 'Memory tip');
