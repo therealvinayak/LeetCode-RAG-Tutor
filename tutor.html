@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LeetCode Study Desk</title>
-  <style>
+  <style nonce="__TUTOR_NONCE__">
     @font-face {
       font-family: "IBM Plex Sans";
       src: url("/assets/ibm-plex-sans-latin.woff2") format("woff2");
@@ -410,7 +410,7 @@
     </div>
   </template>
 
-  <script>
+  <script nonce="__TUTOR_NONCE__">
     const el = id => document.getElementById(id);
     const form = el('form');
     const problem = el('problem');
@@ -692,6 +692,9 @@
             problem.focus();
           }, true);
           status.textContent = 'More context needed.';
+        } else if (data.kind === 'unsupported') {
+          showCallout('unsupported', 'Try a DSA question', data.message);
+          status.textContent = 'Try a DSA question.';
         } else if (data.kind === 'answer' && typeof data.answer === 'string' && Array.isArray(data.sources)) {
           showAnswer(data);
           status.textContent = 'Answer ready.';
