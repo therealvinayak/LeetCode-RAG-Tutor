@@ -7,16 +7,18 @@ from tutor_agent import INDEX, ROOT, solve
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, status, data, mime="application/json"):
+    def send(self, status, data, mime="application/json; charset=utf-8"):
         self.send_response(status)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
         if self.path == "/":
-            self.send(200, (ROOT / "tutor.html").read_bytes(), "text/html")
+            self.send(200, (ROOT / "tutor.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/assets/ibm-plex-sans-latin.woff2":
+            self.send(200, (ROOT / "assets" / "ibm-plex-sans-latin.woff2").read_bytes(), "font/woff2")
         elif self.path == "/api/index":
             try:
                 self.send(200, json.dumps(INDEX.sync()).encode())
@@ -28,9 +30,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/api/solve":
             return self.send_error(404)
-        expected = f"127.0.0.1:{self.server.server_port}"
-        if self.headers.get("Host") != expected or self.headers.get("Origin") not in (None, "http://" + expected):
-            return self.send_error(403)
+        port = self.server.server_port
+        host = self.headers.get("Host")
+        local_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if host not in local_hosts or self.headers.get("Origin") not in (None, f"http://{host}"):
+            return self.send(403, b'{"error":"Open the tutor using its local address and submit again."}')
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 64000 or self.headers.get_content_type() != "application/json":

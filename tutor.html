@@ -1,57 +1,638 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LeetCode Study Desk</title>
-<style>
-:root{font:16px/1.55 system-ui,sans-serif;color:#262c28;background:#f7f7f1;--green:#23523b}
-*{box-sizing:border-box}body{margin:0}header,main{max-width:860px;margin:auto;padding:20px clamp(20px,5vw,52px)}
-header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #d6dbcf;gap:15px;color:var(--green)}header strong{font-size:17px}#index{font-size:13px}
-h1{font:normal clamp(36px,6vw,60px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:32px 0 24px}
-label{display:block;margin:0 0 8px;font-weight:600}textarea{width:100%;resize:vertical;min-height:155px;background:#fff;border:1px solid #abb6a8;border-radius:10px;padding:17px;font:inherit;color:inherit}
-textarea:focus-visible,button:focus-visible{outline:3px solid #729c84;outline-offset:3px}
-button{font:inherit;cursor:pointer;border:0;border-radius:7px;background:var(--green);color:white;padding:9px 17px}button:disabled{opacity:.55;cursor:wait}
-.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:12px 0 20px}.secondary{background:#e5e9df;color:#263a2c}
-#result{margin:26px 0}#result:not(:empty){border-top:1px solid #ccd4c7;padding-top:22px}
-h2{font:normal 30px Georgia,serif;margin:20px 0 10px}pre{overflow:auto;border-radius:8px;background:#202d29;color:#f3f6eb;padding:18px;font:14px/1.6 Consolas,monospace}.prose{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5em 0}
-details{font-size:14px;margin:20px 0;color:#405548}summary{cursor:pointer}#status{font-size:14px}footer{padding:10px 0 32px}
-</style></head><body>
-<header><strong>LeetCode Study Desk</strong><span id="index" role="status"></span></header>
-<main><h1>Where are you stuck?</h1><form id="form"><label for="problem">Problem or question</label>
-<textarea id="problem" maxlength="12000" required placeholder="Paste the problem and constraints. If you’ve tried an approach, include that too."></textarea>
-<div class="actions"><button id="submit">Solve with my notes</button><span id="status" role="status"></span></div></form>
-<section id="result" aria-label="Tutor response" aria-live="polite"></section>
-<footer><details><summary>Adding new notes</summary>Save a UTF-8 Markdown file inside the project’s <code>notes/</code> folder. It will be indexed before your next question. Edits, renames, and deletions are picked up too.</details></footer></main>
-<script>
-const el=id=>document.getElementById(id), result=el('result'), problem=el('problem');
-const add=(tag,text,parent=result)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n};
-async function refresh(){try{const r=await fetch('/api/index');const d=await r.json();el('index').textContent=r.ok?d.files+' notes indexed':'Index unavailable'}catch{el('index').textContent='Index unavailable'}}
-function showAnswer(d){
- add('strong',d.mode);
- const blocks=d.answer.split(/^```[^\n]*$/gm);
- blocks.forEach((block,i)=>{
-  if(i%2){add('pre',block.trim());return}
-  block.trim().split('\n').forEach(line=>{
-   const clean=line.replace(/^#{1,6}\s+|\*\*/g,'').trim();
-   if(/^(Approach|C\+\+ solution|Dry run):?$/i.test(clean)) add('h2',clean);
-   else if(clean) add('div',clean).className='prose';
-  })
- });
- if(d.sources.length){const details=add('details','');add('summary','Notes used ('+d.sources.length+')',details);d.sources.forEach(s=>add('div',s,details))}
-}
-async function solve(general=false){
- const question=problem.value.trim();if(!question)return;
- result.replaceChildren();el('submit').disabled=true;problem.readOnly=true;
- el('status').textContent=general?'Working through the solution…':'Checking your notes…';
- try{
-  const r=await fetch('/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({problem:question,general})});
-  const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed.');
-  if(d.kind==='permission'){
-   add('p',d.message);const actions=add('div','');actions.className='actions';
-   add('button','Use general knowledge once',actions).onclick=()=>solve(true);
-   const skip=add('button','Stay with my notes',actions);skip.className='secondary';skip.onclick=()=>{result.replaceChildren();problem.focus()};
-  }else showAnswer(d);
-  el('status').textContent='';
- }catch(e){el('status').textContent=e.message}
- finally{el('submit').disabled=false;problem.readOnly=false;refresh()}
-}
-problem.addEventListener('input',()=>result.replaceChildren());
-el('form').onsubmit=e=>{e.preventDefault();solve()};refresh();
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LeetCode Study Desk</title>
+  <style>
+    @font-face {
+      font-family: "IBM Plex Sans";
+      src: url("/assets/ibm-plex-sans-latin.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 100 700;
+      font-display: swap;
+    }
+
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 "IBM Plex Sans", "Segoe UI", sans-serif;
+      color: #232924;
+      background: #f2f3ef;
+      --ink: #232924;
+      --muted: #59615a;
+      --accent: #29543e;
+      --line: #d7dcd3;
+      --paper: #fff;
+      --field: #f7f8f4;
+      --mono: "Cascadia Mono", Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; }
+    button, textarea { font: inherit; }
+    button, summary { cursor: pointer; }
+    :is(button, summary, textarea, pre):focus-visible {
+      outline: 2px solid #37684e;
+      outline-offset: 3px;
+    }
+    [hidden] { display: none !important; }
+    .wrap { width: min(1220px, calc(100% - 72px)); margin-inline: auto; }
+
+    .site-header { border-bottom: 1px solid var(--line); background: #fbfcf9; }
+    .site-header .wrap {
+      display: flex;
+      min-height: 64px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 650;
+      letter-spacing: -.018em;
+    }
+    .brand-mark {
+      display: grid;
+      width: 31px;
+      height: 31px;
+      place-items: center;
+      border-radius: 4px;
+      background: #242d26;
+      color: #d9f29e;
+      font: 700 15px/1 var(--mono);
+    }
+    .index-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+      font: .75rem/1.3 var(--mono);
+      white-space: nowrap;
+    }
+    .index-status::before {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #7a837b;
+      content: "";
+    }
+    .index-status[data-state="ready"]::before { background: #397754; }
+    .index-status[data-state="error"]::before { background: #a34228; }
+
+    main { padding-block: clamp(22px, 4.2vw, 58px); }
+    h2, h3, p { margin: 0; }
+    .desk {
+      display: grid;
+      grid-template-columns: minmax(310px, .85fr) minmax(0, 1.25fr);
+      min-height: 492px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--paper);
+    }
+    .input-pane, .response { min-width: 0; }
+    .input-pane { border-right: 1px solid var(--line); }
+    .pane-header {
+      display: flex;
+      min-height: 60px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      padding: 12px clamp(17px, 2.1vw, 27px);
+      border-bottom: 1px solid var(--line);
+      background: #fbfcf9;
+    }
+    .field-header { border-top-left-radius: 5px; }
+    .response-header { border-top-right-radius: 5px; }
+    .pane-header h2, .pane-header label {
+      font-size: 1.05rem;
+      font-weight: 650;
+      letter-spacing: -.018em;
+    }
+    .composer-body { padding: clamp(16px, 2.1vw, 26px); }
+    .text-button {
+      padding: 5px 0;
+      border: 0;
+      background: none;
+      color: var(--accent);
+      font-size: .85rem;
+      font-weight: 550;
+      text-decoration: underline;
+      text-decoration-color: #93ae9e;
+      text-underline-offset: .22em;
+    }
+    .text-button:hover { text-decoration-color: currentColor; }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 244px;
+      resize: vertical;
+      padding: 13px 14px;
+      border: 1px solid #cdd4c9;
+      border-radius: 4px;
+      background: var(--field);
+      color: var(--ink);
+      font: .88rem/1.65 var(--mono);
+    }
+    textarea::placeholder { color: #676e68; }
+    textarea:focus { border-color: #5e826c; background: #fff; }
+    textarea[readonly] { color: var(--muted); }
+    .field-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 12px;
+      margin-top: 9px;
+      color: var(--muted);
+      font-size: .79rem;
+    }
+    kbd {
+      display: inline-block;
+      min-width: 23px;
+      padding: 1px 4px;
+      border: 1px solid #d5dbd2;
+      border-radius: 3px;
+      color: var(--ink);
+      font: .71rem/1.3 var(--mono);
+      text-align: center;
+    }
+    .count { margin-left: auto; font: .73rem/1.6 var(--mono); font-variant-numeric: tabular-nums; }
+    .count.at-limit { color: #8f382c; }
+    .button {
+      display: inline-flex;
+      min-height: 42px;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 9px 13px;
+      border: 1px solid #c1d480;
+      border-radius: 4px;
+      background: #ddeda9;
+      color: #222c1b;
+      font-size: .9rem;
+      font-weight: 650;
+      line-height: 1.3;
+      transition: background .15s ease, border-color .15s ease;
+    }
+    .button:hover:not(:disabled) { border-color: #a8bf61; background: #d0e592; }
+    .button:disabled { border-color: #d9ded4; background: #edf0e9; color: #5c655a; cursor: default; }
+    .button.secondary { border-color: #d0d9d0; background: #fff; color: var(--accent); }
+    .button.secondary:hover { border-color: #aebfaf; background: #f0f4ee; }
+    .submit { margin-top: 19px; }
+    .submit-arrow { font: 1rem/1 var(--mono); }
+    .notes-help {
+      padding: 12px clamp(17px, 2.1vw, 27px);
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: .84rem;
+    }
+    .notes-help summary { width: fit-content; color: var(--accent); font-weight: 550; }
+    .notes-help p { margin-top: 7px; }
+
+    .response { scroll-margin-top: 12px; }
+    .response:focus-visible { outline: 2px solid #37684e; outline-offset: -3px; }
+    .mode { color: var(--muted); font-size: .79rem; }
+    .mode[data-mode="notes"] { color: var(--accent); }
+    .empty-state {
+      display: grid;
+      min-height: 360px;
+      align-content: center;
+      gap: 7px;
+      padding: 32px clamp(22px, 4vw, 52px);
+    }
+    .empty-state h3 { font-size: 1.3rem; font-weight: 600; letter-spacing: -.024em; }
+    .empty-state p { max-width: 32ch; color: var(--muted); font-size: .94rem; }
+
+    .answer, .callout { padding: clamp(18px, 2.5vw, 30px); overflow-wrap: anywhere; }
+    .answer > :first-child { margin-top: 0; }
+    .answer h3 {
+      margin: 22px 0 8px;
+      padding-top: 17px;
+      border-top: 1px solid var(--line);
+      font-size: 1.22rem;
+      font-weight: 630;
+      letter-spacing: -.022em;
+    }
+    .answer h3:first-child { padding-top: 0; border: 0; }
+    .answer p, .answer li { line-height: 1.6; }
+    .answer p { margin-block: 7px; }
+    .answer ul, .answer ol { margin: 9px 0 15px; padding-inline-start: 1.6em; }
+    .answer li + li { margin-top: 4px; }
+    .answer li::marker { color: var(--accent); font-weight: 650; }
+    .memory-tip {
+      margin-top: 20px;
+      padding: 10px 13px;
+      border-left: 3px solid #799d76;
+      background: #f1f5ed;
+    }
+    .memory-tip h3 { margin: 0; padding: 0; border: 0; font-size: 1rem; }
+    .memory-tip p { margin: 3px 0 0; }
+    .practice-list .text-button { font-size: .95rem; text-align: left; }
+    :not(pre) > code {
+      padding: .12em .3em;
+      border-radius: 3px;
+      background: #edf2ea;
+      color: #294533;
+      font: .88em var(--mono);
+    }
+    .code-block {
+      margin: 12px 0 19px;
+      border: 1px solid #28342b;
+      border-radius: 5px;
+      background: #242c26;
+      color: #edf1eb;
+    }
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 3px 7px 3px 13px;
+      border-bottom: 1px solid #48564b;
+      color: #d9e2d9;
+      font: .78rem var(--mono);
+    }
+    .copy {
+      min-height: 34px;
+      padding: 4px 8px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: none;
+      color: #e3ecdf;
+      font-size: .8rem;
+      font-weight: 550;
+    }
+    .copy:hover { border-color: #6a7d6d; background: #364437; }
+    .copy:focus-visible { outline-color: #b7d2b7; }
+    pre { margin: 0; padding: 13px; overflow: auto; font: .87rem/1.6 var(--mono); }
+    .sources { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); font-size: .87rem; }
+    .sources summary { width: fit-content; color: var(--accent); font-weight: 600; }
+
+    .callout { min-height: 190px; }
+    .callout h3 { font-size: 1.13rem; font-weight: 620; }
+    .callout p { margin-top: 6px; color: var(--muted); }
+    .callout-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .callout.error h3 { color: #8f382c; }
+    .loading-bars { display: grid; gap: 8px; margin-top: 20px; }
+    .loading-bars span {
+      display: block;
+      width: 78%;
+      height: 7px;
+      border-radius: 2px;
+      background: #e2e9df;
+      animation: breathe 1.5s ease-in-out infinite alternate;
+    }
+    .loading-bars span:nth-child(2) { width: 64%; animation-delay: .12s; }
+    .loading-bars span:nth-child(3) { width: 51%; animation-delay: .24s; }
+    @keyframes breathe { to { opacity: .5; } }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    @media (max-width: 790px) {
+      .wrap { width: min(640px, calc(100% - 32px)); }
+      .desk { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+      .input-pane { border-right: 0; }
+      .response { border-top: 1px solid var(--line); }
+      .field-header { border-top-right-radius: 5px; }
+      .response-header { border-radius: 0; }
+      .site-header .wrap { min-height: 57px; }
+      .pane-header { min-height: 52px; }
+      textarea { min-height: 174px; font-size: 1rem; }
+      .empty-state { min-height: 176px; padding-block: 24px; }
+    }
+    @media (max-width: 390px) {
+      .wrap { width: calc(100% - 24px); }
+      .brand { gap: 8px; font-size: .9rem; }
+      .brand-mark { width: 28px; height: 28px; }
+      .index-status { font-size: .69rem; }
+    }
+    @media (pointer: coarse) { .shortcut { display: none; } }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <h1 class="brand"><span class="brand-mark" aria-hidden="true">&gt;_</span>LeetCode Study Desk</h1>
+      <span class="index-status" id="index" role="status">Checking notes</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="desk">
+      <div class="input-pane">
+        <form id="form">
+          <div class="pane-header field-header">
+            <label for="problem">Problem or question</label>
+            <button type="button" class="text-button" id="example">Try an example</button>
+          </div>
+          <div class="composer-body">
+            <textarea id="problem" maxlength="12000" required spellcheck="false" placeholder="Paste a LeetCode problem, link, or code you’re stuck on."></textarea>
+            <div class="field-meta">
+              <span class="shortcut" id="shortcut"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to solve</span>
+              <span class="count" id="count">0 / 12,000</span>
+            </div>
+            <button class="button submit" id="submit" disabled>
+              <span id="submit-label">Solve with my notes</span><span class="submit-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </form>
+        <details class="notes-help">
+          <summary>How to add notes</summary>
+          <p>Save a UTF-8 Markdown file in <code>notes/</code>. The tutor picks up edits, renames, and deletions before your next question.</p>
+        </details>
+      </div>
+
+      <section class="response" id="response" aria-labelledby="response-title" tabindex="-1">
+        <div class="pane-header response-header">
+          <h2 id="response-title">Tutor response</h2>
+          <span class="mode" id="mode" hidden></span>
+        </div>
+        <div id="result"></div>
+      </section>
+    </div>
+    <p class="sr-only" id="status" role="status"></p>
+  </main>
+
+  <template id="empty-template">
+    <div class="empty-state">
+      <h3>Your answer will appear here.</h3>
+      <p>Each answer includes the intuition, C++ code, and a short dry run.</p>
+    </div>
+  </template>
+
+  <script>
+    const el = id => document.getElementById(id);
+    const form = el('form');
+    const problem = el('problem');
+    const result = el('result');
+    const response = el('response');
+    const mode = el('mode');
+    const submit = el('submit');
+    const example = el('example');
+    const status = el('status');
+    const sample = 'Merge Intervals\n\nGiven a list of intervals [start, end], merge intervals that overlap. Return the remaining intervals.\n\nExample: [[1,3], [2,6], [8,10]] → [[1,6], [8,10]]';
+    let busy = false;
+
+    function add(parent, tag, text, className) {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      if (className) node.className = className;
+      parent.append(node);
+      return node;
+    }
+
+    function action(parent, label, onClick, secondary = false) {
+      const button = add(parent, 'button', label, secondary ? 'button secondary' : 'button');
+      button.type = 'button';
+      button.addEventListener('click', onClick);
+    }
+
+    function render(state) {
+      result.dataset.state = state;
+      result.className = '';
+      result.replaceChildren();
+      el('response-title').textContent = 'Tutor response';
+      mode.hidden = true;
+    }
+
+    function showEmpty() {
+      render('empty');
+      result.append(el('empty-template').content.cloneNode(true));
+    }
+
+    function syncInput() {
+      const length = problem.value.length;
+      el('count').textContent = length.toLocaleString() + ' / ' + problem.maxLength.toLocaleString();
+      el('count').classList.toggle('at-limit', length === problem.maxLength);
+      submit.disabled = busy || !problem.value.trim();
+      example.hidden = !!problem.value.trim();
+    }
+
+    function loadQuestion(question) {
+      problem.value = question;
+      showEmpty();
+      syncInput();
+      problem.focus();
+    }
+
+    async function refreshIndex() {
+      const index = el('index');
+      try {
+        const response = await fetch('/api/index');
+        if (!response.ok) throw Error();
+        const stats = await response.json();
+        index.textContent = stats.files + (stats.files === 1 ? ' note indexed' : ' notes indexed');
+        index.dataset.state = 'ready';
+      } catch {
+        index.textContent = 'Index unavailable';
+        index.dataset.state = 'error';
+      }
+    }
+
+    function inline(parent, text) {
+      const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+      parts.forEach((part, index) => {
+        if (index % 2 === 0) parent.append(part);
+        else if (part.startsWith('**')) add(parent, 'strong', part.slice(2, -2));
+        else add(parent, 'code', part.slice(1, -1));
+      });
+    }
+
+    function showProse(text) {
+      let list = null;
+      for (const raw of text.trim().split('\n')) {
+        const line = raw.trim().replace(/^#{1,6}\s+/, '');
+        if (!line) {
+          list = null;
+          continue;
+        }
+        const heading = line.replace(/\*\*/g, '').replace(/:$/, '');
+        if (/^(Approach|C\+\+ solution|Dry run)$/i.test(heading)) {
+          list = null;
+          add(result, 'h3', heading);
+          continue;
+        }
+        const item = line.match(/^(?:(\d+)[.)]|[-*+])\s+(.+)$/);
+        if (item) {
+          const tag = item[1] ? 'OL' : 'UL';
+          if (list?.tagName !== tag) {
+            list = add(result, tag);
+            if (item[1]) list.start = Number(item[1]);
+          }
+          inline(add(list, 'li'), item[2]);
+          continue;
+        }
+        list = null;
+        const p = add(result, 'p');
+        const labeled = line.match(/^((?:Intuition|Why it works|From your notes|Time(?: complexity)?|Space(?: complexity)?|Invariant):)\s*(.*)$/i);
+        if (labeled) {
+          add(p, 'strong', labeled[1] + ' ');
+          inline(p, labeled[2]);
+        } else {
+          inline(p, line);
+        }
+      }
+    }
+
+    function showCode(text, language) {
+      const code = text.replace(/^\n|\n$/g, '');
+      if (!code.trim()) return;
+      const block = add(result, 'div', '', 'code-block');
+      const toolbar = add(block, 'div', '', 'code-header');
+      add(toolbar, 'span', /^c(?:pp|\+\+)$/i.test(language.trim()) ? 'C++' : 'Code');
+      const copy = add(toolbar, 'button', 'Copy code', 'copy');
+      copy.type = 'button';
+      const pre = add(block, 'pre');
+      pre.tabIndex = 0;
+      const codeNode = add(pre, 'code', code);
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(code);
+          copy.textContent = 'Copied';
+          status.textContent = 'Code copied to clipboard.';
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(codeNode);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          copy.textContent = 'Code selected';
+          status.textContent = 'Code selected. Use your copy shortcut.';
+        }
+      });
+    }
+
+    function showAnswer(data) {
+      render('answer');
+      result.className = 'answer';
+      if (data.topic) el('response-title').textContent = data.topic;
+      mode.hidden = false;
+      mode.textContent = data.mode;
+      mode.dataset.mode = data.sources.length ? 'notes' : 'general';
+      const blocks = data.answer.replace(/\r\n/g, '\n').split(/^```([^\n]*)$/gm);
+      for (let i = 0; i < blocks.length; i += 4) {
+        showProse(blocks[i]);
+        if (i + 2 < blocks.length) showCode(blocks[i + 2], blocks[i + 1]);
+      }
+      if (data.memory_tip) {
+        const tip = add(result, 'div', '', 'memory-tip');
+        add(tip, 'h3', 'Memory tip');
+        inline(add(tip, 'p'), data.memory_tip);
+      }
+      if (data.similar_questions?.length) {
+        add(result, 'h3', 'Similar questions');
+        const list = add(result, 'ul', '', 'practice-list');
+        data.similar_questions.forEach(question => {
+          const button = add(add(list, 'li'), 'button', question, 'text-button');
+          button.type = 'button';
+          button.addEventListener('click', () => loadQuestion(question));
+        });
+      }
+      if (data.sources.length) {
+        const sources = add(result, 'details', '', 'sources');
+        add(sources, 'summary', 'Notes used (' + data.sources.length + ')');
+        const list = add(sources, 'ul');
+        data.sources.forEach(source => add(list, 'li', source));
+      }
+    }
+
+    function showCallout(state, title, message) {
+      render(state);
+      result.className = 'callout ' + state;
+      add(result, 'h3', title);
+      if (message) add(result, 'p', message);
+    }
+
+    async function solve(general = false) {
+      const question = problem.value.trim();
+      if (!question || busy) return;
+      const moveFocus = document.activeElement !== problem;
+      busy = problem.readOnly = true;
+      syncInput();
+
+      const progress = general ? 'Working through the solution…' : 'Checking your notes…';
+      el('submit-label').textContent = progress;
+      status.textContent = progress;
+      response.setAttribute('aria-busy', 'true');
+      showCallout('loading', progress);
+      const bars = add(result, 'div', '', 'loading-bars');
+      bars.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 3; i++) add(bars, 'span');
+      if (window.matchMedia('(max-width: 790px)').matches) response.scrollIntoView({ block: 'start' });
+
+      try {
+        const reply = await fetch('/api/solve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ problem: question, general })
+        }).catch(() => {
+          throw Error('Check that the local tutor is running, then try again.');
+        });
+        const data = await reply.json().catch(() => null);
+        if (!reply.ok || !data) throw Error(data?.error || 'The server could not return an answer.');
+        if (data.kind === 'permission') {
+          showCallout('permission', 'More context needed', data.message);
+          const buttons = add(result, 'div', '', 'callout-actions');
+          action(buttons, 'Use general knowledge once', () => solve(true));
+          action(buttons, 'Back to my question', () => {
+            showEmpty();
+            problem.focus();
+          }, true);
+          status.textContent = 'More context needed.';
+        } else if (data.kind === 'answer' && typeof data.answer === 'string' && Array.isArray(data.sources)) {
+          showAnswer(data);
+          status.textContent = 'Answer ready.';
+        } else {
+          throw Error('The server could not return an answer.');
+        }
+      } catch (error) {
+        showCallout('error', 'Couldn’t load an answer', error.message);
+        action(add(result, 'div', '', 'callout-actions'), 'Try again', () => solve(general));
+        status.textContent = 'Couldn’t load an answer.';
+      } finally {
+        busy = problem.readOnly = false;
+        response.setAttribute('aria-busy', 'false');
+        el('submit-label').textContent = 'Solve with my notes';
+        syncInput();
+        if (!general) refreshIndex();
+        if (moveFocus && document.activeElement === document.body) response.focus({ preventScroll: true });
+      }
+    }
+
+    problem.addEventListener('input', () => {
+      syncInput();
+      if (result.dataset.state !== 'empty') showEmpty();
+    });
+    example.addEventListener('click', () => loadQuestion(sample));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      solve();
+    });
+    form.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) el('shortcut').querySelector('kbd').textContent = '⌘';
+
+    showEmpty();
+    syncInput();
+    refreshIndex();
+  </script>
+</body>
+</html>

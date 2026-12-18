@@ -4,7 +4,8 @@
 
 Use Python 3 with SQLite FTS5 support. The browser app uses the standard library.
 Place your Markdown exports in `notes/` and set `GROQ_API_KEY` in the environment
-or a project-local `.env`. Optionally set `GROQ_MODEL` to a Groq chat model that supports JSON mode.
+or a project-local `.env`. The default model is `openai/gpt-oss-120b`.
+Optionally set `GROQ_MODEL` to a Groq chat model that supports JSON mode.
 
 ```shell
 python tutor_web.py
@@ -33,7 +34,7 @@ Built a small local RAG engine over a weekend to make LeetCode revision less pai
 * **Chunking:** `MarkdownHeaderTextSplitter`
 * **Embeddings:** `all-MiniLM-L6-v2`
 * **Vector Store:** ChromaDB
-* **LLM:** Llama 3.3 70B via Groq
+* **LLM:** GPT-OSS 120B via Groq
 * **Framework:** LangChain
 
 ### Some things I added

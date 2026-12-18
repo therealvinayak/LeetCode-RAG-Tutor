@@ -11,6 +11,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 
+from tutor_agent import DEFAULT_GROQ_MODEL
+
 # Core environmental configurations
 load_dotenv()
 if not os.environ.get("GROQ_API_KEY"):
@@ -91,6 +93,9 @@ if manifest_updated:
 prompt_template = """
 You are an expert software engineering mentor helping a student review their past LeetCode solutions.
 Analyze the provided context notes carefully to answer their question.
+For a new problem, adapt the closest applicable solution in the notes. Keep its
+algorithm, structure, and variable names where they still fit. Honor the student's
+function signature and briefly explain what changed.
 
 CRITICAL INSTRUCTIONS FOR FORMATTING:
 1. DO NOT write long paragraphs or dense walls of text. 
@@ -100,23 +105,28 @@ CRITICAL INSTRUCTIONS FOR FORMATTING:
 
 Structure your response exactly like this:
 
-## 📂 Your C++ Code Reference
-(Extract and paste the exact C++ code block found in the retrieved context notes for this problem. Enclose it inside standard ```cpp code blocks)
+## (Name of the main DSA technique)
+
+### Your C++ Solution
+(Use the code from the notes as a starting point. Adapt it to the problem and use a fenced cpp block.)
 
 ## 📌 Core Concept Breakdown
-- (Short, 1-2 sentence high-level summary of the approach used)
+- (Start with the intuition in one or two short sentences. Explain why the idea works using plain words.)
 - (Time & Space Complexity analysis of their implementation)
 
 ## 💻 Code Pattern & Logic
-- (Bullet points breaking down key lines, variables, or data structures like vectors/queues)
-- (Explain *why* this specific loop/condition was chosen)
+- (Break the algorithm into numbered steps with one action per step. Aim for 12 words or fewer per sentence.)
+- (Use the intuition or steps to explain what stays true as the algorithm runs.)
 
 ## 🔄 Visual Dry Run (Step-by-Step Trace)
 - (Provide a simple, tiny text-based visual trace using a mock mini-input, e.g., a tree with 3 nodes or an array of 3 elements)
 - (Show how the variables/structures change state, line-by-line: e.g., "Queue: [root] -> Pop root -> Queue: [left, right]")
 
-## 🧠 Brain Tricks & Tips (Never Forget Again)
-- (Give a memorable analogy, mental rule of thumb, or shortcut to immediately recall this pattern in an interview)
+## Memory tip
+- (Give one short cue for remembering when or how to use the pattern.)
+
+## Similar questions
+- (Suggest two or three short, self-contained questions that use the pattern. Prefer others in the notes when they fit.)
 
 Context notes:
 {context}
@@ -126,7 +136,7 @@ Answer:"""
 
 # Assemble Pipeline Components
 retriever = db.as_retriever(search_kwargs={"k": 4}) # Adjusted down slightly to maximize context concentration
-llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0.1) # Kept tight to prevent hallucination shifts
+llm = ChatGroq(model=os.environ.get("GROQ_MODEL") or DEFAULT_GROQ_MODEL, temperature=0.1) # Kept tight to prevent hallucination shifts
 prompt = ChatPromptTemplate.from_template(prompt_template)
 
 def format_docs(docs):
@@ -159,7 +169,7 @@ while True:
     for doc in retrieved_docs:
         print(f"   ↳ Source: {doc.metadata.get('source')} | Header: {list(doc.metadata.values())[0] if doc.metadata else 'N/A'}")
     
-    print("\n🧠 Querying Llama-3.3 Framework via Groq Core...")
+    print("\n🧠 Querying Groq...")
     response = rag_chain.invoke(user_query)
     
     latency = time.time() - start_time
