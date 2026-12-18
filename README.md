@@ -1,4 +1,4 @@
-# LeetCode-RAG-Tutor 🤖
+# LeetCode-RAG-Tutor 
 
 Built a small local RAG engine over a weekend to make LeetCode revision less painful. Instead of scrolling through long notes and old solutions, I wanted a way to search my personal DSA knowledge base and quickly retrieve patterns, dry-runs, code snippets, and mnemonics from my markdown notes.
 
